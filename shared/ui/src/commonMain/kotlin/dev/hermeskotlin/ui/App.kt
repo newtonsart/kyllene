@@ -1024,6 +1024,7 @@ private fun Home(
                             }
                             return next != null
                         },
+                        onMarkAllRead = if (!alerts) null else others::markAllUnreadAsRead,
                         greetingPlaces = greetingPlaces,
                     )
                 }

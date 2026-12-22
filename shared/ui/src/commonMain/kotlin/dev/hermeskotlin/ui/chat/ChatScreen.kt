@@ -474,6 +474,8 @@ fun ChatScreen(
     onDismissOtherChat: (OtherChatEvent) -> Unit = {},
     /** Goes to the next chat needing the user; false when none does. Null offers no Next. */
     onNextChat: (() -> Boolean)? = null,
+    /** Marks the other unread sessions read, after the Sessions button's confirmation. */
+    onMarkAllRead: (() -> Unit)? = null,
     /** The projects, profiles and gateways an empty new chat can start in instead, from its greeting. */
     greetingPlaces: GreetingPlaces? = null,
 ) {
@@ -504,6 +506,7 @@ fun ChatScreen(
     var petsOpen by remember { mutableStateOf(false) }
     var journeyOpen by remember { mutableStateOf(false) }
     var usageOpen by remember { mutableStateOf(false) }
+    var markAllReadPrompt by rememberSaveable { mutableStateOf(false) }
     // Not keyed by the chat: the requests collector below holds this one state, and the sheet follows the chat.
     var processesOpen by rememberSaveable { mutableStateOf(false) }
     var checkpointsOpen by remember { mutableStateOf(false) }
@@ -527,7 +530,7 @@ fun ChatScreen(
     // Over a sheet or a viewer, typing and shortcuts are the dialog's, not the chat's behind it.
     val processesShown = processesOpen && ownsTranscript
     val dialogOpen = modelsOpen || attachOpen || petsOpen || journeyOpen || usageOpen || processesShown ||
-        checkpointsOpen || controlOpen || viewing != null || (previewing != null && !docked)
+        checkpointsOpen || controlOpen || markAllReadPrompt || viewing != null || (previewing != null && !docked)
     // Esc in the rail is the viewer's own: back a file, then closed.
     ShortcutHandler(enabled = keysEnabled && docked) { shortcut ->
         (shortcut == Shortcut.ToggleRail).also { if (it) railShown = !railShown }
@@ -768,6 +771,7 @@ fun ChatScreen(
         onOpenOtherChat = onOpenOtherChat,
         onDismissOtherChat = onDismissOtherChat,
         onNextChat = onNextChat?.let { next -> { if (!next()) notice = nothingWaiting } },
+        onRequestMarkAllRead = onMarkAllRead?.let { { markAllReadPrompt = true } },
         focusComposer = focusComposer,
         keysEnabled = keysEnabled && !dialogOpen,
         attachmentPicker = attachmentPicker.takeIf { isDesktop },
@@ -784,6 +788,22 @@ fun ChatScreen(
     }
     }
 
+    Dialog(
+        visible = markAllReadPrompt && onMarkAllRead != null,
+        onDismissRequest = { markAllReadPrompt = false },
+        title = stringResource(Res.string.chat_sessions_mark_all_read_title),
+        message = stringResource(Res.string.chat_sessions_mark_all_read_message),
+        actions = {
+            Button(stringResource(Res.string.common_cancel), onClick = { markAllReadPrompt = false }, variant = ButtonVariant.Ghost)
+            Button(
+                stringResource(Res.string.chat_sessions_mark_all_read_action),
+                onClick = {
+                    markAllReadPrompt = false
+                    onMarkAllRead?.invoke()
+                },
+            )
+        },
+    )
     AttachSheet(visible = attachOpen, onDismiss = { attachOpen = false }, picker = attachmentPicker)
     PetSheet(
         visible = petsOpen,
@@ -947,6 +967,7 @@ internal fun ChatView(
     onOpenOtherChat: (OtherChatEvent) -> Unit = {},
     onDismissOtherChat: (OtherChatEvent) -> Unit = {},
     onNextChat: (() -> Unit)? = null,
+    onRequestMarkAllRead: (() -> Unit)? = null,
     /** Goes up each time the composer should take the keyboard (a chat opened to type in). */
     focusComposer: Int = 0,
     /** The desktop's keys reach the chat; off while something covers it. */
@@ -1158,6 +1179,7 @@ internal fun ChatView(
                 onOpenMenu = onOpenMenu,
                 sessionsBadge = sessionsBadge,
                 onNextChat = onNextChat,
+                onMarkAllRead = onRequestMarkAllRead,
             )
             // The composer floats over the conversation, which scrolls on beneath it; its height pads the list.
             val dockHeightState = remember { mutableIntStateOf(0) }
@@ -1993,13 +2015,15 @@ internal fun TopBar(
     sessionsBadge: SessionsBadge = SessionsBadge(),
     /** A long press on Sessions: the next chat needing the user. */
     onNextChat: (() -> Unit)? = null,
+    /** A long press on Sessions: ask before marking all other unread chats read. */
+    onMarkAllRead: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().clearOfWindowControls().padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SessionsButton(sessionsBadge, onClick = onOpenSidebar, onNext = onNextChat)
+        SessionsButton(sessionsBadge, onClick = onOpenSidebar, onNext = onNextChat, onMarkAllRead = onMarkAllRead)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 titleFace?.invoke()

@@ -225,6 +225,26 @@ class OtherChatsViewModelTest {
     }
 
     @Test
+    fun markAllUnreadAsReadMarksEveryOtherUnreadChat() = runTest(dispatcher) {
+        val vm = watching()
+        replies["c"] = "Done too."
+        activity["b"] = LOOKED + 100
+        activity["c"] = LOOKED + 200
+        sessions.refresh()
+        advanceTimeBy(QUIET)
+
+        assertEquals(SessionsBadge(replies = 2), vm.badge.value)
+        vm.markAllUnreadAsRead()
+        advanceTimeBy(QUIET)
+
+        val rows = sessions.state.value.sessions.associateBy { it.id }
+        assertEquals(false, assertNotNull(rows["b"]).unread)
+        assertEquals(LOOKED + 100, rows.getValue("b").lastReadAt)
+        assertEquals(false, assertNotNull(rows["c"]).unread)
+        assertEquals(LOOKED + 200, rows.getValue("c").lastReadAt)
+    }
+
+    @Test
     fun aToolOnlyTurnDoesNotRepeatAnUnreadReply() = toolOnlyTurnDoesNotRepeatAReply(bot = false)
 
     @Test

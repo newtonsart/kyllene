@@ -215,6 +215,21 @@ class OtherChatsViewModel(
     /** The next other chat needing the user: requests oldest first, then replies oldest first; null when none does. */
     fun nextChat(): OtherChat? = watch.queue(_others.value).firstOrNull { it.id !in openIds.value }
 
+    /** Marks every unread listed chat read, without marking the chat currently on screen. */
+    fun markAllUnreadAsRead() {
+        val unreadIds = _others.value.chats.values.asSequence()
+            .filter { it.unread }
+            .map { it.id }
+            .toSet()
+        if (unreadIds.isEmpty()) return
+
+        val state = sessions.state.value
+        (state.sessions + state.searchResults.orEmpty() + state.projectSessions.orEmpty() + recentRows.value)
+            .distinctBy { it.id }
+            .filter { it.id in unreadIds }
+            .forEach { sessions.setUnread(it.copy(lastReadAt = it.activityAt ?: it.lastReadAt), false) }
+    }
+
     /**
      * How far the listed chat [id] had been read, taken before it counts as read now, as a sidebar tap does,
      * for opening it from elsewhere (the banner, Next). Null when it isn't listed or has nothing new.
