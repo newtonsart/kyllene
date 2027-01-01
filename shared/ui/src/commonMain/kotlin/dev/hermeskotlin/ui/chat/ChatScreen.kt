@@ -535,7 +535,6 @@ fun ChatScreen(
     LaunchedEffect(hasControl) { if (!hasControl) controlOpen = false }
     val conversationKey = Triple(target.gateway.gatewayUrl, target.profile, target.storedSessionId)
     var confirmRead by remember(conversationKey, target.nonce, prepareMarkAllRead != null) { mutableStateOf<(() -> Unit)?>(null) }
-
     var replyThread by rememberSaveable(conversationKey.toString()) { mutableStateOf<Long?>(null) }
     var threadList by rememberSaveable(conversationKey.toString()) { mutableStateOf(false) }
     val closeThreads = {
@@ -577,7 +576,7 @@ fun ChatScreen(
     // Over a sheet or a viewer, typing and shortcuts are the dialog's, not the chat's behind it.
     val processesShown = processesOpen && ownsTranscript
     val dialogOpen = modelsOpen || attachOpen || petsOpen || journeyOpen || usageOpen || processesShown ||
-        checkpointsOpen || controlOpen || confirmRead != null || filesSessionId != null || viewing != null || (previewing != null && !docked)
+        checkpointsOpen || controlOpen || filesSessionId != null || confirmRead != null || viewing != null || (previewing != null && !docked)
     val canThread = ownsTranscript && target.bot != null && state.replyThreads != null
     val threadRoot = replyThread.takeIf { canThread }
     LaunchedEffect(target, threadRoot, connected) {
@@ -2251,7 +2250,6 @@ internal fun TopBar(
     onMarkAllRead: (() -> Unit)? = null,
     onOpenThreadList: (() -> Unit)? = null,
     unreadThreads: Boolean = false,
-
 ) {
     Row(
         Modifier.fillMaxWidth().clearOfWindowControls().padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
@@ -3213,12 +3211,15 @@ internal fun List<ChatMessage>.replyArrivedWithPage(previous: List<ChatMessage>,
 }
 
 /**
- * True when this list differs from [previous] only because one or more finished command cards were dismissed,
- * with no new prompt, reply or command text arriving in the same update.
+ * True when this list differs from [previous] only because one or more finished command cards or failed local sends
+ * were dismissed, with no new prompt, reply or command text arriving in the same update.
  */
 internal fun List<ChatMessage>.onlyDismissedSideCardsFrom(previous: List<ChatMessage>): Boolean {
     val keptKeys = mapTo(HashSet()) { it.key }
-    val withoutDismissed = previous.filterNot { it is ChatMessage.Command && it.canDismiss && it.key !in keptKeys }
+    val withoutDismissed = previous.filterNot {
+        ((it is ChatMessage.Command && it.canDismiss) || (it is ChatMessage.User && it.canDismissFailedSend)) &&
+            it.key !in keptKeys
+    }
     return withoutDismissed.size < previous.size &&
         withoutDismissed.size == size &&
         withoutDismissed.zip(this).all { (before, after) -> before.key == after.key } &&
@@ -3415,7 +3416,7 @@ internal fun UserBubble(
 ) {
     if (message.hidden) {
         message.check?.let {
-            UnsettledActions(it, message.key, actions, connected, allowEdit = false, reaction = ReplyReaction.fromPrompt(message.text))
+            UnsettledActions(it, message, actions, connected, allowEdit = false, reaction = ReplyReaction.fromPrompt(message.text))
         }
         return
     }
@@ -3579,7 +3580,7 @@ internal fun UserBubble(
         if (editing) {
             Text(stringResource(Res.string.chat_editing_in_composer), style = Theme[typography][caption], color = Theme[colors][accentText])
         }
-        message.check?.let { UnsettledActions(it, message.key, actions, connected) }
+        message.check?.let { UnsettledActions(it, message, actions, connected) }
     }
 }
 
@@ -3617,18 +3618,19 @@ internal fun deliveryLabel(check: SendCheck): StringResource = when (check) {
 
 /**
  * What to do with a prompt that lost its reply: when it may have arrived, check the transcript again or resend it;
- * when it didn't, resend it or take it back to edit. Nothing is resent on its own; when it may have arrived,
+ * when it didn't, resend, edit or dismiss it. Nothing is resent on its own; when it may have arrived,
  * Resend first warns it could run twice.
  */
 @Composable
 private fun UnsettledActions(
     check: SendCheck,
-    key: String,
+    message: ChatMessage.User,
     actions: ChatActions,
     connected: Boolean,
     allowEdit: Boolean = true,
     reaction: ReplyReaction? = null,
 ) {
+    val key = message.key
     var confirmResend by remember(key) { mutableStateOf(false) }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
@@ -3656,6 +3658,9 @@ private fun UnsettledActions(
                     DeliveryChip(stringResource(Res.string.chat_edit), Lucide.Pencil, onClick = { actions.editMessage(key) })
                 }
             }
+        }
+        if (message.canDismissFailedSend) {
+            DeliveryChip(stringResource(Res.string.chat_dismiss), Lucide.X, onClick = { actions.dismissFailedSend(message) })
         }
         if (!allowEdit && check != SendCheck.Checking) {
             DeliveryChip(stringResource(Res.string.common_remove), Lucide.X, onClick = { actions.dismissReactionFollowUp(key) })
